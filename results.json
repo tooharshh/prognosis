@@ -1,0 +1,109 @@
+{
+  "train": {
+    "lgbm": {
+      "mae": 281.8862,
+      "rmse": 518.1348,
+      "mape": 10.1745,
+      "r2": 0.9574
+    },
+    "catboost": {
+      "mae": 398.257,
+      "rmse": 671.8162,
+      "mape": 13.7082,
+      "r2": 0.9284
+    },
+    "interp": {
+      "mae": 109.7308,
+      "rmse": 281.1435,
+      "mape": 7.7753,
+      "r2": 0.9875
+    },
+    "ensemble": {
+      "mae": 367.5046,
+      "rmse": 587.3931,
+      "mape": 20.7503,
+      "r2": 0.9452
+    }
+  },
+  "val": {
+    "lgbm": {
+      "mae": 205.3755,
+      "rmse": 341.4603,
+      "mape": 6.8983,
+      "r2": 0.9762
+    },
+    "catboost": {
+      "mae": 259.5623,
+      "rmse": 474.3243,
+      "mape": 7.7239,
+      "r2": 0.9542
+    },
+    "interp": {
+      "mae": 50.6217,
+      "rmse": 63.8327,
+      "mape": 7.045,
+      "r2": 0.9992
+    },
+    "ensemble": {
+      "mae": 190.291,
+      "rmse": 263.406,
+      "mape": 15.3403,
+      "r2": 0.9859
+    }
+  },
+  "test": {
+    "lgbm": {
+      "mae": 310.2113,
+      "rmse": 401.4566,
+      "mape": 13.0553,
+      "r2": 0.9562
+    },
+    "catboost": {
+      "mae": 225.7791,
+      "rmse": 335.2368,
+      "mape": 11.5685,
+      "r2": 0.9695
+    },
+    "interp": {
+      "mae": 1387.8377,
+      "rmse": 2024.3836,
+      "mape": 47.7947,
+      "r2": -0.1134
+    },
+    "ensemble": {
+      "mae": 355.9069,
+      "rmse": 471.3773,
+      "mape": 19.4878,
+      "r2": 0.9396
+    }
+  },
+  "lgbm_params": {
+    "n_estimators": 3000,
+    "learning_rate": 0.029553433730533506,
+    "max_depth": 3,
+    "num_leaves": 20,
+    "min_child_samples": 41,
+    "subsample": 0.6816426572340958,
+    "colsample_bytree": 0.6482997704635427,
+    "reg_alpha": 0.4110051806616325,
+    "reg_lambda": 3.6636181329730055,
+    "objective": "huber",
+    "metric": "mae",
+    "verbose": -1,
+    "random_state": 42
+  },
+  "cat_params": {
+    "iterations": 4000,
+    "depth": 4,
+    "learning_rate": 0.09330606024425668,
+    "l2_leaf_reg": 8.491983767203795,
+    "random_strength": 0.5034443102887247,
+    "bagging_temperature": 0.5181899606485207,
+    "loss_function": "RMSE",
+    "eval_metric": "MAE",
+    "od_type": "Iter",
+    "od_wait": 80,
+    "random_seed": 42,
+    "verbose": 0
+  }
+}
