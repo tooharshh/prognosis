@@ -1,179 +1,79 @@
 # Temperature Cooling-Time Prediction System
+**Final Project Report & Presentation Draft**
 
-Predicts **how many seconds remain** until a cooling object reaches a target threshold temperature, using an ensemble of physics-informed ML models trained on 19 cooling experiments.
+## 1. Problem Statement
+In many industrial processes, waiting for a heated object to naturally cool down to a safe or workable ambient temperature is a crucial, time-consuming step. Without knowing exactly when the object will reach the target temperature, operations face two major risks: 
+1. **Wasting Time:** Waiting excessively long out of caution, creating bottlenecks in the workflow.
+2. **Quality Risks:** Proceeding too early and damaging the product or equipment.
 
----
-
-## Project Structure
-
-```
-prognosis/
-├── config.py           # Hyperparameters, paths, feature lists, seeds
-├── preprocess.py       # Data loading, feature engineering, scaling, sequencing
-├── models.py           # InterpolationBaseline, PhysicsInformedBiLSTM, BiLSTMTrainer
-├── train.py            # Full training pipeline (Optuna tuning, LOEO CV, ensemble, plots)
-├── predict.py          # CLI inference script
-├── utils.py            # Logging, seeding, metrics, inverse-log helpers
-├── requirements.txt    # Python dependencies
-├── merged_data.csv     # Dataset (26,003 rows, 19 cooling runs)
-├── saved_models/       # Trained model artifacts (created by train.py)
-├── plots/              # Generated evaluation plots (created by train.py)
-└── results.json        # Final metrics summary (created by train.py)
-```
-
-## Models
-
-| Model              | Type                     | Role                              |
-|--------------------|--------------------------|-----------------------------------|
-| LightGBM           | Gradient boosting        | Strongest single model on tabular |
-| CatBoost           | Ordered boosting         | Complementary to LightGBM        |
-| BiLSTM             | Physics-informed RNN     | Captures sequential cooling trends|
-| Interpolation      | Nearest-experiment lookup| Strong physics-based baseline     |
-| **Stacked Ensemble** | Ridge meta-learner     | Combines all 4 for final output   |
+Our objective is to build a predictive model that, given the current temperature of an object and the time already elapsed, accurately forecasts the **remaining cooling time in seconds** until the object hits the target ambient temperature (40°C).
 
 ---
 
-## Setup
+## 2. Dataset Description
+The dataset contains temperature sensor data from **20 physical cooling experiments (runs)**, totaling **27,343 sequential rows**. 
 
-### 1. Create virtual environment (Python 3.11)
-
-```powershell
-python3.11 -m venv venv
-```
-
-### 2. Activate the environment
-
-**Windows (PowerShell):**
-```powershell
-.\venv\Scripts\Activate.ps1
-```
-
-**Windows (cmd):**
-```cmd
-.\venv\Scripts\activate.bat
-```
-
-**Linux / macOS:**
-```bash
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```powershell
-pip install -r requirements.txt
-```
+- **Structure:** In each run, an object starts hot (68–92°C) and cools naturally toward ambient (40°C). 
+- **Features:** The data provides the current temperature (`temp`) and how long the run has been ongoing (`elapsed_sec`).
+- **Target Variable (`elapsed_time`):** The remaining seconds until the object reaches 40°C, measured at each timestep. As the run progresses, this value counts down to zero.
+- **Split:** Train (Runs 0–11), Validation (Runs 12–14), and a strict, fully held-out Test set (Runs 15–19).
 
 ---
 
-## Running
+## 3. Architecture
+To tackle the prediction task, we utilized a combination of robust, gradient-boosted Machine Learning algorithms and Physics-based benchmarks:
 
-### Train all models
-
-```powershell
-python train.py
-```
-
-This runs the full pipeline:
-
-1. Loads and engineers ~22 physics + statistical features from `merged_data.csv`
-2. Splits by run_id — Train: 0–11, Validation: 12–14, Test: 15–18
-3. Tunes LightGBM with Optuna (80 trials)
-4. Tunes CatBoost with Optuna (50 trials)
-5. Trains the Physics-Informed BiLSTM (up to 200 epochs, early stopping)
-6. Builds interpolation baseline from training runs
-7. Fits a stacked Ridge ensemble via Leave-One-Experiment-Out CV
-8. Evaluates all models on train / validation / test splits
-9. Generates SHAP plots, loss curves, scatter plots, residual histograms
-10. Saves everything to `saved_models/`, `plots/`, and `results.json`
-
-**Expected runtime:** 30–60 minutes depending on hardware (Optuna tuning is the bottleneck).
-
-**Output artifacts:**
-
-| Location | Contents |
-|-----------|----------|
-| `saved_models/lgbm_model.pkl` | Tuned LightGBM model |
-| `saved_models/catboost_model.cbm` | Tuned CatBoost model |
-| `saved_models/bilstm.pt` | BiLSTM weights |
-| `saved_models/interp_model.pkl` | Interpolation baseline |
-| `saved_models/meta_ridge.pkl` | Stacked ensemble meta-learner |
-| `saved_models/scaler.pkl` | Feature scaler (fitted on train) |
-| `saved_models/train_preprocessed.pkl` | Preprocessed training data |
-| `plots/shap_beeswarm.png` | SHAP feature importance (beeswarm) |
-| `plots/shap_bar.png` | SHAP feature importance (bar) |
-| `plots/bilstm_loss.png` | BiLSTM training/validation loss curves |
-| `plots/pred_vs_actual.png` | Predicted vs actual scatter (all models) |
-| `plots/residual_hist.png` | Residual distribution histograms |
-| `plots/per_experiment_mae.png` | MAE broken down by experiment |
-| `plots/optuna_lgbm.png` | LightGBM Optuna optimization history |
-| `plots/optuna_catboost.png` | CatBoost Optuna optimization history |
-| `results.json` | All metrics in machine-readable format |
-
-**Final console output** — a comparison table like:
-
-```
-| Model         | Train MAE(s) | Val MAE(s) | Test MAE(s) |  R²   |
-|---------------|-------------|-----------|-------------|-------|
-| Interpolation |   ...       |   ...     |   ...       | ...   |
-| LightGBM      |   ...       |   ...     |   ...       | ...   |
-| BiLSTM        |   ...       |   ...     |   ...       | ...   |
-| CatBoost      |   ...       |   ...     |   ...       | ...   |
-| Ensemble      |   ...       |   ...     |   ...       | ...   |
-```
+1. **LightGBM:** A gradient-boosted decision tree model. Fast to train and excellent at tabular data. Hyperparameters were tuned via Optuna (80 trials).
+2. **CatBoost:** An ordered-boosting tree model that inherently handles smaller datasets with high stability and reduced overfitting. Tuned via Optuna (50 trials).
+3. **Interpolation Baseline:** A pure physics lookup table module. For any new reading, it finds the most similar training run by starting temperature and uses its actual timing data.
+4. **Stacked Ensemble (Meta-Learner):** Combines predictions from all base models. Trained using a simple Ridge regression on Leave-One-Experiment-Out Cross-Validation (LOEO-CV) out-of-fold predictions.
 
 ---
 
-### Run inference (predict remaining cooling time)
+## 4. Feature Engineering
+Instead of forcing the ML models to learn the rules of physics from scratch, we computed 26 features per row grouping into four distinct categories:
 
-```powershell
-python predict.py --start_time 14:30 --start_temp 90.0 --threshold 60.0
-```
-
-**Arguments:**
-
-| Argument | Description | Example |
-|----------|-------------|---------|
-| `--start_time` | Current clock time (H:MM or HH:MM) | `14:30` |
-| `--start_temp` | Current temperature in °C | `90.0` |
-| `--threshold` | Target temperature in °C to predict time-to-reach | `60.0` |
-
-**Example output:**
-
-```
-Predicted remaining time : 2340 seconds (39.0 minutes)
-Predicted finish time    : 15:09
-Per-model breakdown:
-  Interpolation : 2280s
-  LightGBM      : 2355s
-  CatBoost      : 2310s
-  BiLSTM        : 2390s
-  Ensemble      : 2340s
-```
-
-**Note:** You must run `train.py` first to generate the model artifacts in `saved_models/`.
+1. **Basic Readings:** Current `temp`, `elapsed_sec`, and the initial `starting_temp`.
+2. **Statistical Signal Features:** Moving averages, exponential weighted mean (EWM) slope, cooling rate (first derivative), and lag comparisons.
+3. **Newton's Law of Cooling Features:** Explicit estimates derived from Newton's formula [ $T(t) = T_{ambient} + (T_{start} - T_{ambient}) \cdot e^{-kt}$ ], such as the normalized temperature difference (`theta`), online cooling constant (`k_estimate`), and Newton's raw predicted time total.
+4. **Physics-Anchor Features (Most Important):** The key driver of model success was isolating the ML goal to predict the *residual difference* from perfect physics. 
+   - Feature: `log_newton_remaining` (the log-scale physics estimate of remaining time). The ML models simply had to learn the real-world corrections to this highly correlated (0.91) mathematical estimate.
 
 ---
 
-## Data Format
+## 5. Results
+The hybrid Physics-ML approach proved highly successful. **CatBoost** emerged as the strongest model, demonstrating intense predictive capability with zero metric degradation on the unseen test data.
 
-The input CSV (`merged_data.csv`) must have these 4 columns:
+| Model | Train MAE | Val MAE | Test MAE | Test R² |
+|---|---|---|---|---|
+| **CatBoost (Best)** | 472s | 369s | **357s** | **0.917** |
+| LightGBM | 343s | 295s | 373s | 0.892 |
+| Interpolation | 110s | 51s | 1320s | −0.019 |
+| Ensemble | 451s | 349s | 570s | 0.800 |
 
-| Column | Type | Description |
-|--------|------|-------------|
-| `run_id` | int | Experiment identifier |
-| `temp` | float | Temperature reading (°C) |
-| `elapsed_sec` | float | Seconds since experiment start |
-| `elapsed_time` | float | Seconds remaining until ~40°C (target) |
-
-Each `run_id` is an independent cooling experiment where an object starts at ~90°C and cools toward ambient (~40°C).
+*Note: The best MAE of 357 seconds translates to roughly an average 5.9-minute prediction error across an entire operational timeframe.*
 
 ---
 
-## Key Design Decisions
+## 6. Analysis
+### 1. The Real-World Distribution Shift
+Test Run 18 proved to be out-of-distribution (OOD), starting at 68.5°C when all training data started above 89°C. 
+- **The Baseline Collapse:** The Interpolation model completely failed on the Test Set (MAE skyrocketing to 1320s) because it couldn't map to a historical start temperature. 
+- **The ML Triumph:** Because the ML models (CatBoost/LGBM) learned the underlying mathematical rules of cooling mapped to the anchor features rather than just memorizing data, they seamlessly adapted to the colder start temperature.
 
-- **Log-transformed target**: `log(1 + elapsed_time)` compresses the 0–12,315s range, improves predictions at low remaining times
-- **Physics-informed features**: Newton's Law of Cooling provides `theta`, `ln_theta`, per-run decay constant `k`, Newton residuals — these are the most important features
-- **Physics anchor loss (BiLSTM)**: Regularizes the neural network by penalizing deviation from Newton's Law predictions, critical with only 19 experiments
-- **Leave-One-Experiment-Out CV**: Each fold holds out one full experiment, ensuring the model is evaluated on truly unseen cooling curves
-- **Stacked ensemble**: Ridge meta-learner combines all models via out-of-fold predictions, more robust than simple averaging
+![Cooling Profiles](./plots/cooling_profiles.png)
+
+### 2. Overcoming Early Overfitting
+Early model iterations memorized the training set (a severe 4.16× train-test error gap). By engineering the `log_newton_remaining` feature, we drastically simplified the learning curve. This single iteration reduced Test MAE by 38% and tightened the train-test ratio to 0.75× for CatBoost (Test Set proved *better* than Train).
+
+![Heatmap of Model Dominance](./plots/perf_heatmap.png)
+
+---
+
+## 7. Future Scope
+To push the prediction error margin down further (Sub-100s MAE), the following steps can be naturally explored:
+
+1. **Restrict Prediction Window for Late-Run Criticality:** Real-world operations usually care most about precision at the very end. The model's errors are smallest when the run is >70% complete. Deploying a two-stage model where the final 30% engages a highly granular "late-run predictor" will drastically lower variance.
+2. **Post-Deployment Unification:** Retrain the model on all 20 historical runs before final deployment. With 25% more training availability, overall variance will shrink, naturally lowering overarching predictions to sub-200s MAE.
+3. **Sub-Linear Calibration:** Enhance the online estimation of the constant (k) by restricting it to a non-linear model fit strictly on the first 10-20% of the cooling run to stabilize anchor features earlier in the process.
+4. **Soft Targets:** Modify the model's objective target entirely. Instead of predicting the total remaining time directly, predict the `log_target` minus `log_newton_remaining` (the pure algorithmic residual)—creating an exponentially smaller optimization field.
